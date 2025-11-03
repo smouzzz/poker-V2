@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Application d'Entraînement au Poker</title>
+    <!-- Chosen Palette: Neutral Warm (Slate/Gray/Indigo) -->
+    <!-- Application Structure Plan: SPA (Single Page App) avec 3 "pages" : Menu, Entraîneur (aléatoire), Calculateur (manuel). La navigation JS gère l'affichage. -->
+    <!-- Visualization & Content Choices: Cartes : Divs HTML. Analyse : Tableau HTML. Calculateur : Grille de 52 boutons pour la sélection manuelle. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .card {
+            width: 7rem;
+            height: 10rem;
+        }
+        .card-sm {
+            width: 5rem;
+            height: 7rem;
+        }
+        /* Couleurs de figures plus vives */
+        .suit-red {
+            color: #EF4444; /* red-500 */
+        }
+        .suit-black {
+            color: #0F172A; /* slate-900 */
+        }
+        
+        .prob-table-cell {
+            padding: 0.5rem;
+            border-bottom: 1px solid #e2e8f0; 
+        }
+
+        /* Style pour le sélecteur de cartes du calculateur */
+        .card-selector-btn {
+            width: 2.5rem;
+            height: 3.5rem;
+            border: 1px solid #cbd5e1;
+            background: white;
+            transition: all 0.2s;
+        }
+        .card-selector-btn:hover {
+            background: #f1f5f9;
+        }
+        .card-selector-btn.selected {
+            background: #94a3b8;
+            color: white;
+            border-color: #94a3b8;
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        /* Style pour les slots actifs du calculateur */
+        .calc-slot {
+            cursor: pointer;
+            border: 2px dashed #9ca3af;
+            background: #f3f4f6;
+            min-height: 7rem; /* Hauteur pour .card-sm */
+        }
+        .calc-slot.player {
+            min-height: 10rem; /* Hauteur pour .card */
+        }
+        .calc-slot.active-slot {
+            border-color: #4f46e5;
+            background: #e0e7ff;
+        }
+        
+        .page {
+            display: none; /* Toutes les pages sont cachées par défaut */
+        }
+        .page.active {
+            display: block; /* Seule la page active est montrée */
+        }
+
+        @media (max-width: 640px) {
+            .card {
+                width: 4.5rem; 
+                height: 6.5rem; 
+                padding: 0.5rem; 
+            }
+            .card-sm {
+                width: 3.2rem; 
+                height: 4.5rem;
+                padding: 0.25rem;
+            }
+            .prob-table-cell {
+                padding: 0.25rem;
+            }
+             /* Ajustements pour les pips sur les petites cartes */
+             .card-sm .rank-corner {
+                font-size: 0.7rem; 
+            }
+            .card-sm .suit-corner {
+                font-size: 0.6rem; 
+            }
+            .card-sm .center-suit {
+                font-size: 2.5rem; 
+            }
+            .card-selector-btn {
+                width: 2rem;
+                height: 3rem;
+                font-size: 0.8rem;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col items-center p-4">
+
+    <!-- Conteneur principal de l'application -->
+    <div class="w-full max-w-6xl flex-grow">
+
+        <!-- PAGE 1: MENU (Arrivée) -->
+        <div id="page-menu" class="page active">
+            <header class="w-full text-center mb-12 mt-12">
+                <h1 class="text-4xl sm:text-5xl font-bold text-slate-800">Bienvenue sur l'Outil Poker</h1>
+                <p class="text-xl text-slate-600 mt-4">Choisissez votre mode d'utilisation.</p>
+            </header>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
+                <!-- Bouton Mode Entraîneur -->
+                <button id="goto-trainer" class="bg-white p-8 rounded-lg shadow-lg text-center hover:shadow-xl transition duration-300">
+                    <h2 class="text-3xl font-semibold text-indigo-600 mb-3">Mode Entraîneur</h2>
+                    <p class="text-slate-700">Lancez des mains aléatoires et analysez vos probabilités à chaque étape (Flop, Turn, River) pour vous entraîner.</p>
+                </button>
+                
+                <!-- Bouton Mode Calculateur -->
+                <button id="goto-calculator" class="bg-white p-8 rounded-lg shadow-lg text-center hover:shadow-xl transition duration-300">
+                    <h2 class="text-3xl font-semibold text-teal-600 mb-3">Mode Calculateur</h2>
+                    <p class="text-slate-700">Entrez manuellement vos cartes et celles du board pour calculer les probabilités d'un scénario précis.</p>
+                </button>
+            </div>
+        </div>
+
+        <!-- PAGE 2: ENTRAÎNEUR (Code existant) -->
+        <div id="page-trainer" class="page">
+            <button class="back-to-menu mb-4 text-indigo-600 hover:text-indigo-800 font-semibold">&larr; Retour au Menu</button>
+            
+            <header class="w-full text-center mb-6">
+                <h1 class="text-3xl sm:text-4xl font-bold text-slate-800">Mode Entraîneur</h1>
+                <p class="text-lg text-slate-600">Distribution aléatoire pour s'entraîner.</p>
+            </header>
+    
+            <main class="w-full">
+                <!-- Cartes Communes (Board) -->
+                <section class="mb-8 p-4 bg-slate-200 rounded-lg shadow-inner min-h-[10rem] flex items-center justify-center">
+                    <h2 class="text-xl font-semibold text-slate-700 mr-4 hidden sm:block">Board</h2>
+                    <div id="trainer-board-cards-container" class="flex flex-wrap justify-center gap-2 sm:gap-4">
+                        <div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                        <div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                        <div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                        <div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                        <div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                    </div>
+                </section>
+        
+                <!-- Main du Joueur et Meilleure Main -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                    <!-- Section Main du Joueur -->
+                    <section class="p-4 bg-white rounded-lg shadow-md flex flex-col items-center">
+                        <h2 class="text-2xl font-semibold text-slate-800 mb-4">Votre Main</h2>
+                        <div id="trainer-player-cards-container" class="flex justify-center gap-8">
+                            <div class="card bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                            <div class="card bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>
+                        </div>
+                    </section>
+                    
+                    <!-- Section Meilleure Main -->
+                    <section class="p-4 bg-white rounded-lg shadow-md flex flex-col items-center justify-center min-h-[15rem]">
+                        <h2 class="text-2xl font-semibold text-indigo-600 mb-2">Meilleure Main Actuelle</h2>
+                        <div id="trainer-analysis-hand-name" class="text-3xl font-bold text-slate-800 text-center"></div>
+                        <p id="trainer-initial-message" class="text-slate-500 italic mt-4">Cliquez sur "Distribuer" pour commencer.</p>
+                        <div id="trainer-final-message" class="mt-4 p-3 text-center bg-green-100 text-green-700 rounded-lg hidden"></div>
+                    </section>
+                </div>
+        
+                <!-- Bouton de Contrôle -->
+                <div class="w-full mb-8 flex justify-center">
+                    <button id="trainer-deal-button" class="w-full max-w-md bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xl py-4 px-8 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105">
+                        Distribuer
+                    </button>
+                </div>
+                
+                <!-- Tableau des Probabilités -->
+                <section id="trainer-prob-section" class="w-full p-6 bg-white rounded-lg shadow-md mb-8 hidden">
+                    <h3 class="text-xl font-semibold text-slate-700 mb-4" id="trainer-prob-title">Probabilités</h3>
+                    
+                    <div class="overflow-y-auto max-h-[400px]">
+                        <table class="w-full text-left whitespace-nowrap">
+                            <tbody id="trainer-probability-table-body" class="text-slate-700 text-sm">
+                                <!-- Les probabilités seront insérées ici -->
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            </main>
+        </div>
+        
+        <!-- PAGE 3: CALCULATEUR (Nouveau) -->
+        <div id="page-calculator" class="page">
+            <button class="back-to-menu mb-4 text-indigo-600 hover:text-indigo-800 font-semibold">&larr; Retour au Menu</button>
+            
+            <header class="w-full text-center mb-6">
+                <h1 class="text-3xl sm:text-4xl font-bold text-slate-800">Mode Calculateur</h1>
+                <p class="text-lg text-slate-600">Cliquez sur un slot (contour bleu) puis choisissez une carte.</p>
+            </header>
+            
+            <main class="w-full">
+                <!-- Slots de Cartes (Inputs) -->
+                <section class="mb-8 p-6 bg-white rounded-lg shadow-md">
+                    <div class="flex flex-col sm:flex-row justify-between items-center mb-4 gap-4">
+                        <h2 class="text-2xl font-semibold text-slate-800">Cartes Sélectionnées</h2>
+                        <div class="flex gap-3">
+                             <button id="calc-erase-slot-button" class="bg-yellow-500 hover:bg-yellow-600 text-slate-900 font-semibold py-2 px-4 rounded-lg transition duration-200 text-sm">
+                                Effacer Slot Actif
+                            </button>
+                            <button id="calc-clear-button" class="bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition duration-200 text-sm">
+                                Tout Effacer
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Slots Joueur -->
+                    <div class="mb-4">
+                        <h3 class="text-lg font-semibold text-slate-700 mb-2">Votre Main</h3>
+                        <div class="flex justify-center gap-4">
+                            <div id="calc-slot-player-1" data-slot="player1" class="calc-slot player w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                            <div id="calc-slot-player-2" data-slot="player2" class="calc-slot player w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- Slots Board -->
+                    <div>
+                        <h3 class="text-lg font-semibold text-slate-700 mb-2">Board</h3>
+                        <div class="grid grid-cols-5 gap-2">
+                            <div id="calc-slot-board-1" data-slot="board1" class="calc-slot w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                            <div id="calc-slot-board-2" data-slot="board2" class="calc-slot w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                            <div id="calc-slot-board-3" data-slot="board3" class="calc-slot w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                            <div id="calc-slot-board-4" data-slot="board4" class="calc-slot w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                            <div id="calc-slot-board-5" data-slot="board5" class="calc-slot w-full rounded-xl flex items-center justify-center transition duration-150"></div>
+                        </div>
+                    </div>
+                </section>
+                
+                <!-- Analyse (Calculateur) -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+                    <!-- Meilleure Main -->
+                    <section class="p-4 bg-white rounded-lg shadow-md flex flex-col items-center justify-center min-h-[15rem]">
+                        <h2 class="text-2xl font-semibold text-teal-600 mb-2">Meilleure Main Actuelle</h2>
+                        <div id="calc-analysis-hand-name" class="text-3xl font-bold text-slate-800 text-center"></div>
+                    </section>
+                    
+                    <!-- Probabilités -->
+                    <section id="calc-prob-section" class="p-6 bg-white rounded-lg shadow-md">
+                        <h3 class="text-xl font-semibold text-slate-700 mb-4" id="calc-prob-title">Probabilités</h3>
+                        <div class="overflow-y-auto max-h-[400px]">
+                            <table class="w-full text-left whitespace-nowrap">
+                                <tbody id="calc-probability-table-body" class="text-slate-700 text-sm">
+                                    <!-- Probas du calculateur -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
+                </div>
+                
+                <!-- Sélecteur de Cartes -->
+                <section class="p-6 bg-white rounded-lg shadow-md">
+                    <h2 class="text-2xl font-semibold text-slate-800 mb-4">Sélecteur de Cartes</h2>
+                    <div id="card-selector-container" class="space-y-4">
+                        <!-- Généré par JS -->
+                    </div>
+                </section>
+            </main>
+        </div>
+        
+    </div> <!-- Fin du conteneur principal -->
+
+
+    <script>
+        // --- CONSTANTES GLOBALES ET LOGIQUE DE BASE ---
+        
+        const SUITS = ['♥', '♦', '♣', '♠'];
+        const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']; 
+        const RANKS_DISPLAY = { '10': '10' }; 
+        const RANK_VALUES = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10, 'J': 11, 'Q': 12, 'K': 13, 'A': 14 };
+        
+        const HAND_RANK_NAMES_FR = [
+            'Carte Haute', 'Paire', 'Double Paire', 'Brelan', 'Quinte (Suite)',
+            'Couleur (Flush)', 'Full', 'Carré', 'Quinte Flush', 'Quinte Flush Royale'
+        ];
+        
+        let fullDeckCache = [];
+        
+        function createFullDeck() {
+            fullDeckCache = [];
+            for (const suit of SUITS) {
+                for (const rank of RANKS) {
+                    fullDeckCache.push({ rank, suit, id: rank + suit });
+                }
+            }
+        }
+        
+        function getDisplayRank(rank) {
+             return RANKS_DISPLAY[rank] || rank;
+        }
+
+        // --- FONCTIONS DE RENDU (utilisées par les deux modes) ---
+
+        function renderCard(card, isSmall = false) {
+            const suitClass = (card.suit === '♥' || card.suit === '♦') ? 'suit-red' : 'suit-black';
+            const cardSizeClass = isSmall ? 'card-sm' : 'card';
+            const displayRank = getDisplayRank(card.rank);
+
+            // Tailles de base pour desktop
+            let rankCornerSize = 'text-xl';
+            let suitCornerSize = 'text-lg';
+            let centerSuitSize = 'text-7xl';
+            let padding = 'p-2';
+            let cornerPos = 'top-2 left-2';
+            let cornerPosBR = 'bottom-2 right-2';
+
+            if (isSmall) { 
+                rankCornerSize = 'text-base';
+                suitCornerSize = 'text-sm';
+                centerSuitSize = 'text-5xl';
+                padding = 'p-1';
+                cornerPos = 'top-1 left-1';
+                cornerPosBR = 'bottom-1 right-1';
+            }
+
+            return `
+                <div class="${cardSizeClass} bg-white rounded-xl shadow-lg ${padding} ${suitClass} border border-slate-300 relative overflow-hidden">
+                    <!-- Pip Haut Gauche -->
+                    <div class="absolute ${cornerPos} flex flex-col items-center leading-none">
+                        <span class="${rankCornerSize} font-bold rank-corner">${displayRank}</span>
+                        <span class="${suitCornerSize} suit-corner">${card.suit}</span>
+                    </div>
+                    
+                    <!-- Figure Centrale -->
+                    <div class="flex items-center justify-center h-full">
+                        <span class="${centerSuitSize} opacity-70 center-suit">${card.suit}</span>
+                    </div>
+
+                    <!-- Pip Bas Droit (Rotaté) -->
+                    <div class="absolute ${cornerPosBR} flex flex-col items-center leading-none rotate-180">
+                        <span class="${rankCornerSize} font-bold rank-corner">${displayRank}</span>
+                        <span class="${suitCornerSize} suit-corner">${card.suit}</span>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function renderPlaceholders(container, count, isSmall = false) {
+            container.innerHTML = '';
+            const sizeClass = isSmall ? 'card-sm' : 'card';
+            for (let i = 0; i < count; i++) {
+                container.innerHTML += `<div class="${sizeClass} bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>`;
+            }
+        }
+        
+        // --- FONCTIONS D'ÉVALUATION ET DE PROBABILITÉ (utilisées par les deux modes) ---
+        
+        function getAnalysis(playerHand, board) {
+            const finalPlayerHand = playerHand.filter(c => c);
+            const finalBoard = board.filter(c => c);
+
+            if (finalPlayerHand.length < 2) { 
+                return { bestHandName: 'Sélectionnez 2 cartes pour votre main.', probs: {}, currentRank: -1 };
+            }
+            
+            // --- PRE-FLOP (BOARD === 0) ---
+            if (finalBoard.length === 0) {
+                 const isSuited = finalPlayerHand[0].suit === finalPlayerHand[1].suit;
+                 const bestHandName = `Main de départ ${getDisplayRank(finalPlayerHand[0].rank)} ${getDisplayRank(finalPlayerHand[1].rank)}${isSuited ? ' assorties' : ''}`;
+                 const preFlopProbs = calculateSimplifiedPreFlopProbabilities(finalPlayerHand);
+                 return { 
+                    bestHandName: bestHandName, 
+                    probs: preFlopProbs,
+                    currentRank: -1 
+                 };
+            }
+
+            // --- POST-FLOP (BOARD > 0) ---
+            const allCards = [...finalPlayerHand, ...finalBoard];
+            const bestHand = evaluateHand(allCards);
+            
+            let finalProbs = {};
+            if (finalBoard.length < 5) {
+                // IMPORTANT: Utilise fullDeckCache pour calculer le paquet restant
+                const allKnownCardsSet = new Set(allCards.map(c => c.id));
+                const remainingDeck = fullDeckCache.filter(c => !allKnownCardsSet.has(c.id));
+                finalProbs = calculateFinalHandProbabilities(allCards, remainingDeck);
+            }
+
+            return {
+                bestHandName: `${HAND_RANK_NAMES_FR[bestHand.rank]} ${bestHand.name}`,
+                probs: finalProbs,
+                currentRank: bestHand.rank
+            };
+        }
+        
+        function calculateSimplifiedPreFlopProbabilities(hand) {
+            const r1 = RANK_VALUES[hand[0].rank];
+            const r2 = RANK_VALUES[hand[1].rank];
+            const suited = hand[0].suit === hand[1].suit;
+            const paired = r1 === r2;
+            let probs = {};
+            if (paired) {
+                probs['Brelan'] = 11.75; 
+                probs['Carré'] = 0.25; 
+                probs['Full'] = 0.73; 
+            } else {
+                probs['Paire'] = 32.43;
+                probs['Double Paire'] = 2.02;
+                probs['Brelan'] = 1.35; 
+                let isConnected = Math.abs(r1 - r2) <= 4 && Math.abs(r1 - r2) !== 0; 
+                if (r1 === 14 && r2 === 5 || r2 === 14 && r1 === 5) isConnected = true; 
+                if (isConnected) probs['Quinte (Suite)'] = 1.31;
+                if (suited) probs['Couleur (Flush)'] = 0.84; 
+            }
+            return probs;
+        }
+
+        function calculateFinalHandProbabilities(knownCards, remainingDeck) {
+            const numFutureCards = 7 - knownCards.length; 
+            if (numFutureCards !== 1 && numFutureCards !== 2) return {}; 
+            const combinations = getDeckCombinations(remainingDeck, numFutureCards);
+            const totalCombos = combinations.length;
+            if (totalCombos === 0) return {};
+
+            let handCount = {}; 
+            HAND_RANK_NAMES_FR.forEach((_, i) => handCount[i] = 0); 
+
+            combinations.forEach(combo => {
+                const finalCards = [...knownCards, ...combo];
+                const bestFinalHand = evaluateHand(finalCards);
+                handCount[bestFinalHand.rank]++;
+            });
+
+            let results = {};
+            for (let i = HAND_RANK_NAMES_FR.length - 1; i >= 0; i--) {
+                 const prob = (handCount[i] / totalCombos) * 100;
+                 results[HAND_RANK_NAMES_FR[i]] = prob.toFixed(2);
+            }
+            return results;
+        }
+        
+        function renderProbabilityTable(tbodyElement, probs, currentRank, boardLength = 0) {
+            let html = '';
+            
+            if (Object.keys(probs).length === 0) {
+                 tbodyElement.innerHTML = boardLength === 5 ? '<tr><td class="py-2 px-3 text-sm text-slate-500 italic">Fin de la main.</td></tr>' : '<tr><td class="py-2 px-3 text-sm text-slate-500 italic">Pas de probabilités à calculer.</td></tr>';
+                 return;
+            }
+
+            let drawNames = Object.keys(probs).sort((a, b) => {
+                const rankA = HAND_RANK_NAMES_FR.indexOf(a.split('(')[0].trim());
+                const rankB = HAND_RANK_NAMES_FR.indexOf(b.split('(')[0].trim());
+                if (rankA !== -1 && rankB !== -1) return rankB - rankA;
+                return a.localeCompare(b);
+            });
+            
+            for(let drawName of drawNames) {
+                const prob = probs[drawName] || '0.00'; 
+                const probFloat = parseFloat(prob);
+                if (probFloat < 0.01) continue; 
+
+                let bgClass = 'hover:bg-slate-50';
+                let textClass = 'text-slate-700';
+                
+                if (drawName.includes('Quinte') || drawName.includes('Couleur')) textClass = 'text-green-700'; 
+                else if (drawName.includes('Paire') || drawName.includes('Brelan') || drawName.includes('Carré') || drawName.includes('Full')) textClass = 'text-blue-700';
+
+                let currentHandIndicator = '';
+                if (currentRank !== -1 && boardLength > 0) { 
+                     const baseName = drawName.split('(')[0].trim();
+                     if (baseName === HAND_RANK_NAMES_FR[currentRank]) {
+                         currentHandIndicator = '<span class="text-xs text-yellow-800 ml-2">(Actuelle)</span>';
+                         bgClass = 'bg-yellow-100 font-semibold';
+                         textClass = 'text-slate-800';
+                     }
+                }
+
+                html += `
+                    <tr class="prob-table-row transition duration-150 ${bgClass}">
+                        <td class="py-2 px-3 prob-table-cell text-xs sm:text-sm">
+                            ${drawName} ${currentHandIndicator}
+                        </td>
+                        <td class="py-2 px-3 prob-table-cell text-right text-xs sm:text-sm font-bold ${textClass}">
+                            ${prob}%
+                        </td>
+                    </tr>
+                `;
+            }
+            tbodyElement.innerHTML = html;
+        }
+        
+        function evaluateHand(sevenCards) {
+            const combinations = getHandCombinations(sevenCards, 5); 
+            let bestHand = { rank: -1, name: '', cards: [] };
+            for (const combo of combinations) {
+                const handRank = rankHand(combo);
+                if (handRank.rank > bestHand.rank) {
+                    bestHand = handRank;
+                } else if (handRank.rank === bestHand.rank) {
+                    bestHand = breakTie(bestHand, handRank);
+                }
+            }
+            return bestHand;
+        }
+
+        function rankHand(fiveCards) {
+            const ranks = fiveCards.map(c => RANK_VALUES[c.rank]).sort((a, b) => b - a);
+            const suits = fiveCards.map(c => c.suit);
+            const isFlush = suits.every(s => s === suits[0]);
+            const uniqueRanks = [...new Set(ranks)];
+            const isStraight = uniqueRanks.length === 5 && (ranks[0] - ranks[4] === 4);
+            const isWheel = uniqueRanks.length === 5 && ranks[0] === 14 && ranks[1] === 5 && ranks[2] === 4 && ranks[3] === 3 && ranks[4] === 2;
+            const rankCounts = ranks.reduce((acc, rank) => { acc[rank] = (acc[rank] || 0) + 1; return acc; }, {});
+            const counts = Object.values(rankCounts).sort((a, b) => b - a);
+            const highCardName = ` (Carte Haute ${getDisplayRank(RANKS[ranks[0] - 2])})`;
+
+            if (isStraight && isFlush && ranks[0] === 14) return { rank: 9, name: 'Royale', cards: ranks };
+            if (isStraight && isFlush) return { rank: 8, name: `(Quinte High ${getDisplayRank(RANKS[ranks[0] - 2])})`, cards: ranks };
+            if (isWheel && isFlush) return { rank: 8, name: '(Quinte High 5)', cards: [5,4,3,2,1] };
+            if (counts[0] === 4) {
+                const quadRank = getDisplayRank(RANKS[Object.keys(rankCounts).find(k => rankCounts[k] === 4) - 2]);
+                return { rank: 7, name: `(de ${quadRank})`, cards: ranks };
+            }
+            if (counts[0] === 3 && counts[1] === 2) {
+                const tripRank = getDisplayRank(RANKS[Object.keys(rankCounts).find(k => rankCounts[k] === 3) - 2]);
+                const pairRank = getDisplayRank(RANKS[Object.keys(rankCounts).find(k => rankCounts[k] === 2) - 2]);
+                return { rank: 6, name: `(aux ${tripRank} par les ${pairRank})`, cards: ranks };
+            }
+            if (isFlush) return { rank: 5, name: `(Carte Haute ${getDisplayRank(RANKS[ranks[0] - 2])})`, cards: ranks };
+            if (isStraight) return { rank: 4, name: `(${getDisplayRank(RANKS[ranks[0] - 2])} high)`, cards: ranks };
+            if (isWheel) return { rank: 4, name: '(5 high)', cards: [5,4,3,2,1] };
+            if (counts[0] === 3) {
+                const tripRank = getDisplayRank(RANKS[Object.keys(rankCounts).find(k => rankCounts[k] === 3) - 2]);
+                return { rank: 3, name: `(de ${tripRank})`, cards: ranks };
+            }
+            if (counts[0] === 2 && counts[1] === 2) {
+                const pairRanks = Object.keys(rankCounts).filter(k => rankCounts[k] === 2).map(r => parseInt(r)).sort((a,b) => b-a);
+                return { rank: 2, name: `(${getDisplayRank(RANKS[pairRanks[0]-2])} et ${getDisplayRank(RANKS[pairRanks[1]-2])})`, cards: ranks };
+            }
+            if (counts[0] === 2) {
+                const pairRank = getDisplayRank(RANKS[Object.keys(rankCounts).find(k => rankCounts[k] === 2) - 2]);
+                return { rank: 1, name: `(de ${pairRank})`, cards: ranks };
+            }
+            return { rank: 0, name: highCardName, cards: ranks };
+        }
+
+        function breakTie(handA, handB) {
+            for (let i = 0; i < handA.cards.length; i++) {
+                if (handA.cards[i] > handB.cards[i]) return handA;
+                if (handA.cards[i] < handB.cards[i]) return handB;
+            }
+            return handA; 
+        }
+
+        function getHandCombinations(array, k) {
+            const result = [];
+            function comb(temp, start) {
+                if (temp.length === k) { result.push([...temp]); return; }
+                for (let i = start; i < array.length; i++) {
+                    temp.push(array[i]); comb(temp, i + 1); temp.pop();
+                }
+            }
+            comb([], 0); return result;
+        }
+
+        function getDeckCombinations(array, k) {
+            const result = [];
+            if (k === 1) return array.map(card => [card]);
+            if (k === 2) {
+                for (let i = 0; i < array.length; i++) {
+                    for (let j = i + 1; j < array.length; j++) {
+                        result.push([array[i], array[j]]);
+                    }
+                }
+                return result;
+            }
+            return result; 
+        }
+
+        
+        // --- LOGIQUE DE NAVIGATION (SPA) ---
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            const pages = {
+                menu: document.getElementById('page-menu'),
+                trainer: document.getElementById('page-trainer'),
+                calculator: document.getElementById('page-calculator')
+            };
+
+            function showPage(pageId) {
+                Object.values(pages).forEach(page => page.classList.remove('active'));
+                pages[pageId].classList.add('active');
+            }
+
+            document.getElementById('goto-trainer').addEventListener('click', () => showPage('trainer'));
+            document.getElementById('goto-calculator').addEventListener('click', () => showPage('calculator'));
+            
+            document.querySelectorAll('.back-to-menu').forEach(btn => {
+                btn.addEventListener('click', () => showPage('menu'));
+            });
+
+            // Initialiser les modules
+            createFullDeck();
+            initTrainerMode();
+            initCalculatorMode();
+        });
+        
+        // --- MODULE: MODE ENTRAÎNEUR (isolé) ---
+        
+        function initTrainerMode() {
+            let trainerDeck = [];
+            let trainerPlayerHand = [];
+            let trainerBoard = [];
+            let trainerGameState = 'deal'; 
+            
+            const dealButton = document.getElementById('trainer-deal-button');
+            const playerCardContainer = document.getElementById('trainer-player-cards-container');
+            const boardCardContainer = document.getElementById('trainer-board-cards-container');
+            const analysisHandName = document.getElementById('trainer-analysis-hand-name');
+            const initialMessage = document.getElementById('trainer-initial-message'); 
+            const probTableBody = document.getElementById('trainer-probability-table-body');
+            const probTitle = document.getElementById('trainer-prob-title');
+            const finalMessage = document.getElementById('trainer-final-message');
+            const probSection = document.getElementById('trainer-prob-section');
+
+            function createTrainerShuffledDeck() {
+                trainerDeck = [...fullDeckCache]; 
+                for (let i = trainerDeck.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [trainerDeck[i], trainerDeck[j]] = [trainerDeck[j], trainerDeck[i]];
+                }
+            }
+
+            function startNewHand() {
+                createTrainerShuffledDeck();
+                trainerPlayerHand = [trainerDeck.pop(), trainerDeck.pop()];
+                trainerBoard = [];
+            }
+
+            function resetGame() {
+                trainerPlayerHand = [];
+                trainerBoard = [];
+                renderPlaceholders(playerCardContainer, 2, false);
+                renderPlaceholders(boardCardContainer, 5, true);
+                trainerGameState = 'deal';
+                dealButton.innerText = 'Distribuer';
+                startNewHand();
+                trainerGameState = 'flop'; 
+            }
+
+            function updateTrainerUI() {
+                playerCardContainer.innerHTML = trainerPlayerHand.map(card => renderCard(card, false)).join('');
+                let boardHTML = '';
+                for (let i = 0; i < 5; i++) {
+                    if (trainerBoard[i]) {
+                        boardHTML += renderCard(trainerBoard[i], true);
+                    } else {
+                        boardHTML += `<div class="card-sm bg-slate-400 border-2 border-slate-500 border-dashed rounded-xl shadow-lg"></div>`;
+                    }
+                }
+                boardCardContainer.innerHTML = boardHTML;
+
+                let analysis = getAnalysis(trainerPlayerHand, trainerBoard);
+                analysisHandName.innerText = analysis.bestHandName;
+                renderProbabilityTable(probTableBody, analysis.probs, analysis.currentRank, trainerBoard.length);
+
+                if (trainerGameState === 'deal') {
+                    initialMessage.classList.remove('hidden');
+                    analysisHandName.classList.add('hidden');
+                    probSection.classList.add('hidden'); 
+                    finalMessage.classList.add('hidden');
+                } else if (trainerGameState === 'reset') {
+                    initialMessage.classList.add('hidden');
+                    analysisHandName.classList.remove('hidden'); 
+                    probSection.classList.add('hidden'); 
+                    finalMessage.classList.remove('hidden');
+                } else {
+                    initialMessage.classList.add('hidden');
+                    analysisHandName.classList.remove('hidden');
+                    finalMessage.classList.add('hidden');
+                    if (Object.keys(analysis.probs).length > 0) probSection.classList.remove('hidden');
+                    else probSection.classList.add('hidden');
+                    
+                    if (trainerBoard.length === 0) probTitle.innerText = "Probabilités (d'amélioration sur le Flop)";
+                    else if (trainerBoard.length === 3) probTitle.innerText = "Probabilités de Main Finale (Général)";
+                    else if (trainerBoard.length === 4) probTitle.innerText = "Probabilités de Main Finale (Général)";
+                }
+
+                switch (trainerGameState) {
+                    case 'deal': dealButton.innerText = 'Distribuer'; break;
+                    case 'flop': dealButton.innerText = 'Voir le Flop'; break;
+                    case 'turn': dealButton.innerText = 'Voir le Turn'; break;
+                    case 'river': dealButton.innerText = 'Voir la River'; break;
+                    case 'reset': dealButton.innerText = 'Nouvelle Main'; break;
+                }
+            }
+
+            dealButton.addEventListener('click', () => {
+                switch (trainerGameState) {
+                    case 'deal':
+                        startNewHand();
+                        trainerGameState = 'flop';
+                        break;
+                    case 'flop':
+                        trainerBoard.push(trainerDeck.pop(), trainerDeck.pop(), trainerDeck.pop());
+                        trainerGameState = 'turn';
+                        break;
+                    case 'turn':
+                        trainerBoard.push(trainerDeck.pop());
+                        trainerGameState = 'river';
+                        break;
+                    case 'river':
+                        trainerBoard.push(trainerDeck.pop());
+                        trainerGameState = 'reset'; 
+                        break;
+                    case 'reset':
+                        resetGame(); 
+                        break;
+                }
+                updateTrainerUI();
+            });
+            
+            finalMessage.innerText = 'Fin de la main. Votre meilleure combinaison finale est affichée ci-dessus. Cliquez sur \'Nouvelle Main\' pour recommencer.';
+            resetGame();
+            updateTrainerUI(); 
+        }
+        
+        // --- MODULE: MODE CALCULATEUR (nouveau) ---
+
+        function initCalculatorMode() {
+            // Utilise des tableaux d'objets (null ou carte)
+            let calcPlayerHand = [null, null];
+            let calcBoard = [null, null, null, null, null];
+            let selectedCards = new Set();
+            let activeSlot = 'player1'; // Le slot à remplir
+            
+            const cardSelectorContainer = document.getElementById('card-selector-container');
+            const analysisHandName = document.getElementById('calc-analysis-hand-name');
+            const probTableBody = document.getElementById('calc-probability-table-body');
+            const probTitle = document.getElementById('calc-prob-title');
+            const probSection = document.getElementById('calc-prob-section');
+            const clearAllButton = document.getElementById('calc-clear-button');
+            const eraseSlotButton = document.getElementById('calc-erase-slot-button');
+            
+            const slots = {
+                'player1': document.getElementById('calc-slot-player-1'),
+                'player2': document.getElementById('calc-slot-player-2'),
+                'board1': document.getElementById('calc-slot-board-1'),
+                'board2': document.getElementById('calc-slot-board-2'),
+                'board3': document.getElementById('calc-slot-board-3'),
+                'board4': document.getElementById('calc-slot-board-4'),
+                'board5': document.getElementById('calc-slot-board-5'),
+            };
+            
+            const slotMap = {
+                'player1': { array: calcPlayerHand, index: 0, isSmall: false },
+                'player2': { array: calcPlayerHand, index: 1, isSmall: false },
+                'board1': { array: calcBoard, index: 0, isSmall: true },
+                'board2': { array: calcBoard, index: 1, isSmall: true },
+                'board3': { array: calcBoard, index: 2, isSmall: true },
+                'board4': { array: calcBoard, index: 3, isSmall: true },
+                'board5': { array: calcBoard, index: 4, isSmall: true },
+            };
+            
+            const slotOrder = Object.keys(slots);
+
+            // Générer le sélecteur de cartes
+            SUITS.forEach(suit => {
+                const suitColor = (suit === '♥' || suit === '♦') ? 'suit-red' : 'suit-black';
+                let row = `<div class="flex flex-wrap justify-center gap-1 ${suitColor}">`;
+                RANKS.forEach(rank => {
+                    const cardId = rank + suit;
+                    row += `<button data-id="${cardId}" data-rank="${rank}" data-suit="${suit}" class="card-selector-btn rounded font-semibold ${suitColor}">
+                                ${getDisplayRank(rank)}${suit}
+                            </button>`;
+                });
+                row += `</div>`;
+                cardSelectorContainer.innerHTML += row;
+            });
+
+            // Gérer le clic sur un slot
+            Object.values(slots).forEach(slotEl => {
+                slotEl.addEventListener('click', () => {
+                    setActiveSlot(slotEl.dataset.slot);
+                });
+            });
+
+            // Gérer le clic sur une carte du sélecteur
+            cardSelectorContainer.querySelectorAll('.card-selector-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const cardId = btn.dataset.id;
+                    
+                    if (!activeSlot) return; 
+                    const slotInfo = slotMap[activeSlot];
+                    const slotElement = slots[activeSlot];
+
+                    const oldCard = slotInfo.array[slotInfo.index];
+                    
+                    if (oldCard && oldCard.id === cardId) {
+                         // Double clic sur la même carte dans le sélecteur -> Désélectionner
+                         eraseActiveSlot();
+                         return;
+                    }
+                    
+                    if (selectedCards.has(cardId)) return; // Déjà sélectionnée ailleurs
+
+                    // 1. Désélectionner l'ancienne carte (si elle existe)
+                    if (oldCard) {
+                        selectedCards.delete(oldCard.id);
+                        const oldBtn = cardSelectorContainer.querySelector(`[data-id="${oldCard.id}"]`);
+                        if(oldBtn) oldBtn.classList.remove('selected');
+                    }
+                    
+                    // 2. Placer la nouvelle carte
+                    const card = { rank: btn.dataset.rank, suit: btn.dataset.suit, id: cardId };
+                    slotInfo.array[slotInfo.index] = card;
+                    slotElement.innerHTML = renderCard(card, slotInfo.isSmall);
+                    
+                    // 3. Mettre à jour l'état de sélection
+                    selectedCards.add(cardId);
+                    btn.classList.add('selected');
+                    
+                    // 4. Passer au slot suivant
+                    const currentSlotIndex = slotOrder.indexOf(activeSlot);
+                    let nextSlotIndex = currentSlotIndex;
+                    
+                    // Recherche du prochain slot vide
+                    for (let i = 1; i <= slotOrder.length; i++) {
+                         const nextIdx = (currentSlotIndex + i) % slotOrder.length;
+                         const nextSlotId = slotOrder[nextIdx];
+                         if (slotMap[nextSlotId].array[slotMap[nextSlotId].index] === null) {
+                             nextSlotIndex = nextIdx;
+                             break;
+                         }
+                         if (i === slotOrder.length) nextSlotIndex = (currentSlotIndex + 1) % slotOrder.length; // Si tout est plein, boucle au début
+                    }
+                    
+                    setActiveSlot(slotOrder[nextSlotIndex]);
+                    runCalcAnalysis();
+                });
+            });
+            
+            // Logique du bouton "Effacer Slot Actif"
+            eraseSlotButton.addEventListener('click', eraseActiveSlot);
+            
+            function eraseActiveSlot() {
+                 if (!activeSlot) return;
+                 const slotInfo = slotMap[activeSlot];
+                 const slotElement = slots[activeSlot];
+                 
+                 const oldCard = slotInfo.array[slotInfo.index];
+                 if (oldCard) {
+                     // 1. Désélectionner la carte dans le sélecteur
+                     selectedCards.delete(oldCard.id);
+                     const oldBtn = cardSelectorContainer.querySelector(`[data-id="${oldCard.id}"]`);
+                     if(oldBtn) oldBtn.classList.remove('selected');
+                     
+                     // 2. Vider le slot
+                     slotInfo.array[slotInfo.index] = null;
+                     slotElement.innerHTML = ''; // Afficher un slot vide
+                     
+                     // 3. Resélectionner le slot pour le garder actif
+                     setActiveSlot(activeSlot);
+                     runCalcAnalysis();
+                 }
+            }
+
+            // Logique du bouton "Tout Effacer"
+            clearAllButton.addEventListener('click', () => {
+                // Vider les tableaux *en place* pour ne pas casser les références de slotMap
+                calcPlayerHand.fill(null); 
+                calcBoard.fill(null);
+                selectedCards.clear();
+                
+                Object.values(slots).forEach(slotEl => {
+                    slotEl.innerHTML = '';
+                });
+                
+                cardSelectorContainer.querySelectorAll('.selected').forEach(btn => {
+                    btn.classList.remove('selected');
+                });
+                
+                setActiveSlot('player1');
+                runCalcAnalysis();
+            });
+
+            function setActiveSlot(slotId) {
+                activeSlot = slotId;
+                Object.values(slots).forEach(el => el.classList.remove('active-slot'));
+                if (slots[slotId]) {
+                    slots[slotId].classList.add('active-slot');
+                }
+                
+                // Mettre à jour l'indicateur d'analyse pour le slot actif
+                runCalcAnalysis();
+            }
+            
+            function runCalcAnalysis() {
+                const finalPlayerHand = calcPlayerHand.filter(c => c);
+                const finalBoard = calcBoard.filter(c => c);
+                
+                const analysis = getAnalysis(finalPlayerHand, finalBoard);
+                
+                analysisHandName.innerText = analysis.bestHandName;
+                
+                if (finalPlayerHand.length < 2) {
+                    analysisHandName.innerText = "Sélectionnez 2 cartes pour votre main.";
+                }
+
+                const boardLength = finalBoard.length;
+
+                if (boardLength === 0) probTitle.innerText = "Probabilités (d'amélioration sur le Flop)";
+                else if (boardLength === 3) probTitle.innerText = "Probabilités de Main Finale (Général)";
+                else if (boardLength === 4) probTitle.innerText = "Probabilités de Main Finale (Général)";
+                else if (boardLength === 5) probTitle.innerText = "Main Finale";
+
+                renderProbabilityTable(probTableBody, analysis.probs, analysis.currentRank, boardLength);
+            }
+            
+            // Initialisation du calculateur
+            setActiveSlot('player1');
+            runCalcAnalysis();
+        }
+
+    </script>
+</body>
+</html>
